@@ -1,0 +1,3 @@
+# Direct visits to /mock/... before the service worker is installed get a page that installs it.
+/mock    /mock.html  200
+/mock/*  /mock.html  200

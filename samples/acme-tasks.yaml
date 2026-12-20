@@ -1,0 +1,515 @@
+openapi: 3.0.3
+info:
+  title: Acme Tasks API
+  version: 1.2.0
+  description: |
+    A small sample API for planning work: **projects**, **tasks**, users and webhooks.
+    It is here so Specmock works on first open. Replace it with your own spec.
+
+    Every endpoint except `/health` needs a bearer token. Any value works in the mock.
+servers:
+  - url: https://api.acme.example/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: Projects
+    description: Group tasks into projects.
+  - name: Tasks
+    description: Create, update and close tasks.
+  - name: Users
+  - name: Webhooks
+    description: Get notified when tasks change.
+  - name: System
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Check service health
+      operationId: getHealth
+      security: []
+      responses:
+        '200':
+          description: The service is up.
+          content:
+            application/json:
+              example:
+                status: ok
+                version: 1.2.0
+  /projects:
+    get:
+      tags: [Projects]
+      summary: List projects
+      operationId: listProjects
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: archived
+          in: query
+          description: Include archived projects.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: A page of projects.
+          headers:
+            X-RateLimit-Remaining:
+              description: Requests left in the current window.
+              schema:
+                type: integer
+                example: 4999
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, has_more]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Project'
+                  has_more:
+                    type: boolean
+                  next_cursor:
+                    type: string
+                    nullable: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Projects]
+      summary: Create a project
+      operationId: createProject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectInput'
+      responses:
+        '201':
+          description: The project was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /projects/{projectId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Projects]
+      summary: Get a project
+      operationId: getProject
+      responses:
+        '200':
+          description: The project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+              examples:
+                active:
+                  summary: An active project
+                  value:
+                    id: proj_8f2k1m9x0q
+                    name: Partner portal launch
+                    status: active
+                    owner:
+                      id: user_3n8v0c2a7d
+                      name: Maya Chen
+                      email: maya.chen@example.com
+                      role: admin
+                    task_count: 12
+                    created_at: '2026-01-14T10:05:00Z'
+                archived:
+                  summary: An archived project
+                  value:
+                    id: proj_1c4d7e0f2g
+                    name: Legacy billing migration
+                    status: archived
+                    owner:
+                      id: user_6b1x9z4w2y
+                      name: Omar Haddad
+                      email: omar.haddad@example.com
+                      role: member
+                    task_count: 0
+                    created_at: '2025-06-02T08:00:00Z'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Projects]
+      summary: Archive a project
+      operationId: archiveProject
+      responses:
+        '204':
+          description: The project was archived.
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /projects/{projectId}/tasks:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Tasks]
+      summary: List tasks in a project
+      operationId: listTasks
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/TaskStatus'
+        - name: assignee
+          in: query
+          description: Filter by the assignee's user ID.
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Tasks in the project.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Task'
+                  has_more:
+                    type: boolean
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Tasks]
+      summary: Create a task
+      operationId: createTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskInput'
+            example:
+              title: Write the launch checklist
+              priority: 2
+              due_date: '2026-02-01'
+              labels: [launch, docs]
+      responses:
+        '201':
+          description: The task was created.
+          headers:
+            Location:
+              description: URL of the new task.
+              schema:
+                type: string
+                example: /v1/tasks/task_5h2j8k1l0m
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /tasks/{taskId}:
+    parameters:
+      - name: taskId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^task_[a-z0-9]+$'
+          example: task_5h2j8k1l0m
+    patch:
+      tags: [Tasks]
+      summary: Update a task
+      operationId: updateTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                status:
+                  $ref: '#/components/schemas/TaskStatus'
+                priority:
+                  type: integer
+                  minimum: 1
+                  maximum: 4
+      responses:
+        '200':
+          description: The updated task.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Tasks]
+      summary: Delete a task
+      operationId: deleteTask
+      responses:
+        '204':
+          description: The task was deleted.
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /users/me:
+    get:
+      tags: [Users]
+      summary: Get the current user
+      operationId: getCurrentUser
+      responses:
+        '200':
+          description: The user that owns the token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /webhooks:
+    post:
+      tags: [Webhooks]
+      summary: Subscribe to events
+      operationId: createWebhook
+      description: |
+        Register an HTTPS endpoint. Acme signs each delivery with the `secret`
+        you send here, so keep it private. The secret is never returned.
+      security:
+        - bearerAuth: []
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Webhook'
+      responses:
+        '201':
+          description: The subscription was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Webhook'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: 'Send `Authorization: Bearer <token>`.'
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  parameters:
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      description: The project's ID.
+      schema:
+        type: string
+        example: proj_8f2k1m9x0q
+    Limit:
+      name: limit
+      in: query
+      description: How many items to return.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Cursor:
+      name: cursor
+      in: query
+      description: The `next_cursor` from the previous page.
+      schema:
+        type: string
+  responses:
+    NotFound:
+      description: Nothing exists with that ID.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: not_found
+            message: No resource exists with that ID.
+    Unauthorized:
+      description: The token is missing or invalid.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: unauthorized
+            message: Send a valid bearer token.
+    ValidationError:
+      description: The body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: invalid_request
+            message: title is required.
+  schemas:
+    User:
+      type: object
+      required: [id, name, email]
+      properties:
+        id:
+          type: string
+          readOnly: true
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum: [admin, member, guest]
+        avatar_url:
+          type: string
+          format: uri
+    ProjectInput:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 3
+          maxLength: 80
+        description:
+          type: string
+        color:
+          type: string
+          pattern: '^#[0-9a-fA-F]{6}$'
+    Project:
+      allOf:
+        - $ref: '#/components/schemas/ProjectInput'
+        - type: object
+          required: [id, status, created_at]
+          properties:
+            id:
+              type: string
+              readOnly: true
+            status:
+              type: string
+              enum: [active, archived]
+            owner:
+              $ref: '#/components/schemas/User'
+            task_count:
+              type: integer
+              minimum: 0
+            created_at:
+              type: string
+              format: date-time
+              readOnly: true
+    TaskStatus:
+      type: string
+      enum: [todo, in_progress, done]
+    TaskInput:
+      type: object
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+        assignee_id:
+          type: string
+        priority:
+          type: integer
+          minimum: 1
+          maximum: 4
+          description: 1 is the most urgent.
+        due_date:
+          type: string
+          format: date
+        labels:
+          type: array
+          uniqueItems: true
+          maxItems: 10
+          items:
+            type: string
+    Task:
+      type: object
+      required: [id, title, status]
+      properties:
+        id:
+          type: string
+          readOnly: true
+        title:
+          type: string
+        status:
+          $ref: '#/components/schemas/TaskStatus'
+        priority:
+          type: integer
+          minimum: 1
+          maximum: 4
+        assignee:
+          $ref: '#/components/schemas/User'
+        due_date:
+          type: string
+          format: date
+        labels:
+          type: array
+          items:
+            type: string
+            enum: [launch, docs, bug, api, design]
+        subtasks:
+          type: array
+          description: Tasks nested under this one.
+          items:
+            $ref: '#/components/schemas/Task'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+    Webhook:
+      type: object
+      required: [url, events]
+      properties:
+        id:
+          type: string
+          readOnly: true
+        url:
+          type: string
+          format: uri
+          description: Must be HTTPS.
+        events:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            enum: [task.created, task.updated, task.deleted, project.archived]
+        secret:
+          type: string
+          writeOnly: true
+          minLength: 16
+        active:
+          type: boolean
+          default: true
+          readOnly: true
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string

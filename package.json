@@ -1,0 +1,12 @@
+{
+  "name": "specmock",
+  "version": "1.0.0",
+  "description": "OpenAPI 3 docs and a validating mock server that runs entirely in the browser.",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "node scripts/serve.js",
+    "test": "node --test test/engine.test.js"
+  },
+  "engines": { "node": ">=18" }
+}
